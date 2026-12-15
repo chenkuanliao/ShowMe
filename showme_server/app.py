@@ -52,6 +52,7 @@ SESSION_SECONDS = 7 * 24 * 60 * 60
 PASSWORD_HASHER = PasswordHasher(memory_cost=19456, time_cost=2, parallelism=1)
 LOGIN_WINDOW_SECONDS = 15 * 60
 LOGIN_MAX_ATTEMPTS = 8
+THEME_COOKIE = "showme_theme"
 _login_attempts: dict[str, list[float]] = {}
 _login_lock = threading.Lock()
 
@@ -181,6 +182,11 @@ def create_app(test_config: dict | None = None) -> Flask:
     init_db()
     app.teardown_appcontext(close_db)
     app.jinja_env.filters["friendly_date"] = friendly_date
+
+    @app.context_processor
+    def inject_theme():
+        theme = request.cookies.get(THEME_COOKIE, "")
+        return {"theme": theme if theme in {"light", "dark"} else "system"}
 
     @app.after_request
     def security_headers(response):
@@ -520,6 +526,31 @@ def create_app(test_config: dict | None = None) -> Flask:
         if not page:
             abort(404)
         return render_template("delete_confirm.html", page=page)
+
+    @app.route("/admin/appearance", methods=["GET", "POST"])
+    @admin_required
+    def appearance():
+        if request.method == "GET":
+            return render_template("appearance.html")
+        require_csrf()
+        choice = request.form.get("theme", "system")
+        if choice not in {"system", "light", "dark"}:
+            abort(400)
+        next_path = request.form.get("next", "")
+        safe_next = next_path.startswith("/admin") and "//" not in next_path and "\\" not in next_path
+        response = redirect(next_path if safe_next else url_for("appearance"))
+        if choice == "system":
+            response.delete_cookie(THEME_COOKIE, path="/")
+        else:
+            response.set_cookie(
+                THEME_COOKIE,
+                choice,
+                max_age=365 * 24 * 60 * 60,
+                secure=app.config["SECURE_COOKIES"],
+                samesite="Lax",
+                path="/",
+            )
+        return response
 
     @app.route("/admin/settings", methods=["GET", "POST"])
     @admin_required

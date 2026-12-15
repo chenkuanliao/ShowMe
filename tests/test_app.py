@@ -400,3 +400,39 @@ def test_older_database_migrates_with_organisation_columns():
         assert tuple(row) == ("Legacy", 0, None)
     # Running startup again is a no-op.
     create_app({"TESTING": True, "SECURE_COOKIES": False})
+
+
+def test_appearance_choice_is_remembered_and_rendered():
+    app = create_app({"TESTING": True, "SECURE_COOKIES": False})
+    client = app.test_client()
+    csrf = _login_and_csrf(client)
+
+    page = client.get("/admin").data
+    assert b"data-theme=" not in page.split(b"<head>")[0]
+    assert b'<meta name="color-scheme" content="light dark">' in page
+
+    assert client.get("/admin/appearance").status_code == 200
+    assert client.post("/admin/appearance", data={"theme": "dark"}).status_code == 403
+    assert client.post("/admin/appearance", data={"csrf_token": csrf, "theme": "neon"}).status_code == 400
+
+    response = client.post("/admin/appearance", data={"csrf_token": csrf, "theme": "dark", "next": "/admin/tokens"})
+    assert response.status_code == 302 and response.headers["Location"].endswith("/admin/tokens")
+    assert "showme_theme=dark" in response.headers["Set-Cookie"]
+    page = client.get("/admin").data
+    assert b'<html lang="en" data-theme="dark">' in page
+    assert b'<meta name="color-scheme" content="dark">' in page
+    # The choice also applies to the sign-in screen and the private-page gate.
+    assert b'data-theme="dark"' in app.test_client(use_cookies=False).get(
+        "/admin/login", headers={"Cookie": "showme_theme=dark"}
+    ).data
+
+    response = client.post("/admin/appearance", data={"csrf_token": csrf, "theme": "light", "next": "//evil.example/"})
+    assert response.headers["Location"].endswith("/admin/appearance")
+    assert b'data-theme="light"' in client.get("/admin/settings").data
+
+    client.post("/admin/appearance", data={"csrf_token": csrf, "theme": "system"})
+    assert b"data-theme=" not in client.get("/admin").data.split(b"<head>")[0]
+    # Unknown cookie values fall back to the system appearance.
+    assert b'data-theme="' not in app.test_client(use_cookies=False).get(
+        "/admin/login", headers={"Cookie": "showme_theme=<x>"}
+    ).data.split(b"<head>")[0]

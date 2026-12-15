@@ -1,6 +1,7 @@
 /* ShowMe — dashboard styles.
    Quiet, Apple-like surfaces: system type, grouped inset lists, translucent
-   chrome, hairline separators. Follows the OS light/dark appearance. Colour is
+   chrome, hairline separators. Follows the OS light/dark appearance unless the
+   viewer picks one (html[data-theme]). Colour is
    reserved for state (live, private, destructive) and one blue accent. */
 
 :root {
@@ -48,10 +49,15 @@
   --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
   --header-h: 52px;
   --gutter: clamp(16px, 3vw, 32px);
+  --nav-current: #ffffff;
+  --nav-current-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --toast-bg: rgba(29, 29, 31, 0.88);
 }
 
+/* Dark tokens: applied when the OS is dark (unless the viewer chose light),
+   or when the viewer explicitly chose dark. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #000000;
     --surface: #1c1c1e;
     --surface-2: #232325;
@@ -81,8 +87,51 @@
 
     --shadow-sm: 0 0 0 0.5px rgba(255, 255, 255, 0.08);
     --shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+
+    --nav-current: #636366;
+    --nav-current-shadow: none;
+    --toast-bg: rgba(58, 58, 60, 0.92);
   }
 }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #1c1c1e;
+  --surface-2: #232325;
+  --elevated: rgba(44, 44, 46, 0.86);
+  --chrome: rgba(22, 22, 23, 0.72);
+  --fill: rgba(118, 118, 128, 0.24);
+  --fill-2: rgba(118, 118, 128, 0.32);
+  --hover: rgba(255, 255, 255, 0.045);
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.18);
+
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+  --text-3: #8d8d93;
+
+  --accent: #0a84ff;
+  --accent-hover: #409cff;
+  --accent-tint: rgba(10, 132, 255, 0.18);
+  --green: #30d158;
+  --green-dot: #30d158;
+  --green-tint: rgba(48, 209, 88, 0.16);
+  --orange: #ffb340;
+  --orange-tint: rgba(255, 159, 10, 0.18);
+  --red: #ff6961;
+  --red-solid: #ff453a;
+  --red-tint: rgba(255, 69, 58, 0.16);
+
+  --shadow-sm: 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  --shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+
+  --nav-current: #636366;
+  --nav-current-shadow: none;
+  --toast-bg: rgba(58, 58, 60, 0.92);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -206,11 +255,8 @@ h1, h2, h3, p { margin: 0; }
 }
 .app-nav a:hover { background: var(--hover); }
 .app-nav a[aria-current="page"] {
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-}
-@media (prefers-color-scheme: dark) {
-  .app-nav a[aria-current="page"] { background: #636366; box-shadow: none; }
+  background: var(--nav-current);
+  box-shadow: var(--nav-current-shadow);
 }
 
 .header-end { justify-self: end; display: flex; align-items: center; gap: 8px; }
@@ -302,7 +348,7 @@ h1, h2, h3, p { margin: 0; }
   gap: 8px;
   padding: 10px 16px;
   border-radius: 999px;
-  background: rgba(29, 29, 31, 0.88);
+  background: var(--toast-bg);
   color: #f5f5f7;
   font-size: 13px;
   font-weight: 500;
@@ -314,9 +360,6 @@ h1, h2, h3, p { margin: 0; }
 .toast .icon { color: var(--green-dot); }
 .toast.is-error .icon { color: var(--red-solid); }
 .toast.is-leaving { animation: toast-out 0.3s var(--ease) both; }
-@media (prefers-color-scheme: dark) {
-  .toast { background: rgba(58, 58, 60, 0.92); }
-}
 @keyframes toast-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(0.97); } }
 
@@ -1181,3 +1224,64 @@ h1, h2, h3, p { margin: 0; }
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ---------- Appearance ------------------------------------------------ */
+
+.theme-menu .menu-popover { min-width: 180px; }
+.theme-menu .menu-check { visibility: hidden; }
+.theme-menu [aria-checked="true"] .menu-check { visibility: visible; }
+
+.theme-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 18px;
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.theme-choices form { margin: 0; }
+.theme-choice {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+.theme-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 150px;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line-strong);
+  transition: box-shadow 0.18s var(--ease), transform 0.18s var(--ease);
+}
+.theme-choice:hover .theme-thumb { transform: translateY(-1px); }
+.theme-choice[aria-checked="true"] .theme-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.theme-choice[aria-checked="true"] .theme-label { font-weight: 600; }
+.theme-thumb::before,
+.theme-thumb::after { content: ""; position: absolute; }
+/* A tiny window: sidebar strip and two content cards. */
+.thumb-light { background: #f5f5f7; }
+.thumb-dark { background: #000; }
+.thumb-auto { background: linear-gradient(135deg, #f5f5f7 0 50%, #000 50% 100%); }
+.theme-thumb::before { left: 8%; top: 12%; bottom: 12%; width: 22%; border-radius: 4px; }
+.theme-thumb::after { left: 36%; right: 8%; top: 12%; height: 30%; border-radius: 4px; }
+.thumb-light::before, .thumb-auto::before { background: #e3e3e8; }
+.thumb-light::after { background: #fff; box-shadow: 0 34px 0 #fff; }
+.thumb-dark::before { background: #2c2c2e; }
+.thumb-dark::after { background: #1c1c1e; box-shadow: 0 34px 0 #1c1c1e; }
+.thumb-auto::after { background: linear-gradient(135deg, #fff 0 45%, #1c1c1e 45% 100%); box-shadow: 0 34px 0 #8e8e93; }
+
+@media (max-width: 480px) {
+  .theme-choices { gap: 10px; padding: 14px; }
+}
+.glyph-indigo { background: linear-gradient(#7d7aff, #5e5ce6); }

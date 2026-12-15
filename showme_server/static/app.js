@@ -49,6 +49,39 @@ const showToast = (message, { error = false } = {}) => {
 
 document.querySelectorAll(".toast").forEach((toast) => dismissToast(toast));
 
+/* ---------- Appearance ----------
+   The choice lives in a cookie so the server renders the right theme on the
+   first paint; this applies it instantly without a reload. */
+
+const THEME_COOKIE = "showme_theme";
+
+const applyTheme = (choice) => {
+  const root = document.documentElement;
+  if (choice === "light" || choice === "dark") {
+    root.dataset.theme = choice;
+  } else {
+    delete root.dataset.theme;
+  }
+  document.querySelectorAll('meta[name="color-scheme"]').forEach((meta) => {
+    meta.content = choice === "light" || choice === "dark" ? choice : "light dark";
+  });
+  const secure = window.location.protocol === "https:" ? "; secure" : "";
+  document.cookie = choice === "light" || choice === "dark"
+    ? `${THEME_COOKIE}=${choice}; path=/; max-age=31536000; samesite=lax${secure}`
+    : `${THEME_COOKIE}=; path=/; max-age=0; samesite=lax${secure}`;
+  document.querySelectorAll("[data-theme-choice]").forEach((option) => {
+    option.setAttribute("aria-checked", option.dataset.themeChoice === choice ? "true" : "false");
+  });
+};
+
+document.addEventListener("click", (event) => {
+  const option = event.target.closest("[data-theme-choice]");
+  if (!option) return;
+  event.preventDefault();
+  applyTheme(option.dataset.themeChoice);
+  option.closest("details.menu")?.removeAttribute("open");
+});
+
 /* ---------- Copy ---------- */
 
 document.addEventListener("click", async (event) => {
