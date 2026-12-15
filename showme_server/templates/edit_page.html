@@ -2,40 +2,37 @@
 {% from "_icons.html" import icon %}
 {% block title %}Edit {{ page['title'] }} · ShowMe{% endblock %}
 {% block content %}
-<section class="page-head edit-head">
-  <div>
-    <a class="back-link" href="{{ url_for('dashboard') }}">← Back to pages</a>
+<div class="sheet">
+  <a class="back-link" href="{{ url_for('dashboard') }}">{{ icon('chevron-right', 'flip') }} Pages</a>
+  <header class="pane-head">
     <h1>Edit page details</h1>
-    <p>Change how this page is identified without changing its uploaded content.</p>
-  </div>
-</section>
-
-<section class="panel edit-panel">
-  <div class="panel-bar edit-context">
-    <div>
-      <h2>{{ page['title'] }}</h2>
-      <p><code>/p/{{ page['id'] }}/</code> · {{ page['source_name'] or 'Unknown machine' }} · {{ page['visibility']|capitalize }}</p>
-    </div>
-  </div>
-  <div class="panel-body">
-    {% if error %}<div class="alert" role="alert">{{ icon('alert') }}<span>{{ error }}</span></div>{% endif %}
-    <form method="post" class="form edit-form">
-      <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
-      <label class="field">
-        <span>Page name</span>
+    <p><code>/p/{{ page['id'] }}/</code> · {{ page['source_name'] or 'Unknown machine' }} · {{ 'Live' if page['status'] == 'active' else 'Archived (offline)' }} · {{ page['visibility']|capitalize }}</p>
+  </header>
+  {% if error %}<div class="alert" role="alert">{{ icon('alert') }}<span>{{ error }}</span></div>{% endif %}
+  <form method="post" class="form">
+    <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
+    <div class="group-box">
+      <label class="group-field stacked">
+        <span>Name</span>
         <input name="title" maxlength="160" value="{{ form_title if form_title is defined else page['title'] }}" required autofocus>
-        <small class="field-hint">Shown on the dashboard and in the browser tab when the page opens.</small>
       </label>
-      <label class="field">
+      <label class="group-field stacked">
         <span>Description <em>Optional</em></span>
-        <textarea name="description" maxlength="2000" rows="6" placeholder="Explain why this page was created, its scope, or the decision it supports.">{{ form_description if form_description is defined else page['description'] }}</textarea>
-        <small class="field-hint">The description is visible on the dashboard and included in search.</small>
+        <textarea name="description" maxlength="2000" rows="5" placeholder="Why this page exists, its scope, or the decision it supports.">{{ form_description if form_description is defined else page['description'] }}</textarea>
       </label>
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">{{ icon('check') }} Save changes</button>
-        <a class="btn btn-outline" href="{{ url_for('dashboard') }}">Cancel</a>
-      </div>
-    </form>
-  </div>
-</section>
+      <label class="group-field">
+        <span>Group</span>
+        <select name="group_id">
+          <option value="">None</option>
+          {% for group in groups %}<option value="{{ group['id'] }}" {% if page['group_id'] == group['id'] %}selected{% endif %}>{{ group['name'] }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <p class="field-hint">The name shows on the dashboard and in the browser tab. The description is searchable.</p>
+    <div class="form-actions">
+      <a class="btn" href="{{ url_for('dashboard') }}">Cancel</a>
+      <button class="btn btn-primary" type="submit">Save</button>
+    </div>
+  </form>
+</div>
 {% endblock %}

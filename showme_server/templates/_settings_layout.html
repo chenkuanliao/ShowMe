@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block body_class %}is-settings{% endblock %}
+{% block content %}
+<div class="settings">
+  <aside class="settings-nav" aria-label="Settings sections">
+    <h1 class="settings-heading">Settings</h1>
+    <nav>
+      <a href="{{ url_for('settings') }}" {% if request.endpoint == 'settings' %}aria-current="page"{% endif %}>
+        <span class="nav-glyph glyph-gray">{{ icon('key') }}</span><span>Password</span>{{ icon('chevron-right', 'nav-chevron') }}
+      </a>
+      <a href="{{ url_for('appearance') }}" {% if request.endpoint == 'appearance' %}aria-current="page"{% endif %}>
+        <span class="nav-glyph glyph-indigo">{{ icon('appearance') }}</span><span>Appearance</span>{{ icon('chevron-right', 'nav-chevron') }}
+      </a>
+      <a href="{{ url_for('tokens') }}" {% if request.endpoint in ['tokens', 'revoke_token'] %}aria-current="page"{% endif %}>
+        <span class="nav-glyph glyph-blue">{{ icon('machine') }}</span><span>Machines &amp; API tokens</span>{{ icon('chevron-right', 'nav-chevron') }}
+      </a>
+    </nav>
+  </aside>
+  <div class="settings-body">
+    {% block settings_body %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

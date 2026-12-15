@@ -1,170 +1,284 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Pages · ShowMe{% endblock %}
+{% block body_class %}is-library{% endblock %}
+
+{% macro csrf() -%}
+<input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
+{%- endmacro %}
+
+{% macro page_row(page) %}
+{% set is_active = page['status'] == 'active' %}
+{% set is_private = page['visibility'] == 'private' %}
+{% set is_pinned = page['pinned'] %}
+{% set source_name = page['source_name'] or 'Unknown machine' %}
+{% set group_name = group_names.get(page['group_id']) %}
+<li class="row {% if not is_active %}is-archived{% endif %} {% if is_pinned %}is-pinned{% endif %}" data-page-id="{{ page['id'] }}"
+    data-state="{{ 'live' if is_active else 'archived' }} {{ 'private' if is_private else 'public' }}{% if is_pinned %} pinned{% endif %}"
+    data-group="{{ 'group-' ~ page['group_id'] if group_name else 'ungrouped' }}"
+    data-machine="{{ source_name }}" data-search="{{ (page['title'] ~ ' ' ~ page['description'] ~ ' ' ~ page['id'] ~ ' ' ~ source_name ~ ' ' ~ (group_name or ''))|lower }}">
+  <div class="row-main">
+    <span class="row-glyph" aria-hidden="true">{{ icon('file') }}</span>
+    <div class="row-info">
+      <div class="row-title">
+        {% if is_active %}
+          <h3><a href="{{ url_for('serve_page', page_id=page['id'], asset_path='') }}" target="_blank" rel="noopener">{{ page['title'] }}</a></h3>
+        {% else %}
+          <h3>{{ page['title'] }}</h3>
+        {% endif %}
+      </div>
+      {% if page['description'] %}<p class="row-description">{{ page['description'] }}</p>{% endif %}
+      <div class="row-meta">
+        {% if is_active %}
+          <span class="status status-live" title="Being served at its link right now"><i aria-hidden="true"></i>Live</span>
+        {% else %}
+          <span class="status status-off" title="Archived: not being served. The link returns “not found” until restored."><i aria-hidden="true"></i>Offline · Archived</span>
+        {% endif %}
+        {% if is_private %}
+          <span class="badge badge-private" title="Visitors need a passcode">{{ icon('lock') }}Private</span>
+        {% else %}
+          <span class="badge" title="Anyone with the link can view">{{ icon('globe') }}Public</span>
+        {% endif %}
+        {% if group_name %}<span class="badge badge-group">{{ icon('folder') }}{{ group_name }}</span>{% endif %}
+        <span class="meta-text" title="{{ page['updated_at'][:19]|replace('T', ' ') }} UTC">Updated <time datetime="{{ page['updated_at'] }}">{{ page['updated_at']|friendly_date }}</time></span>
+        <span class="meta-text meta-machine">{{ icon('machine') }}{{ source_name }}</span>
+      </div>
+    </div>
+
+    <div class="row-actions">
+      <button type="button" class="link-chip copy-btn {% if not is_active %}is-offline{% endif %}"
+              data-copy-target="url-{{ page['id'] }}" data-copy-name="Link"
+              title="Copy link" aria-label="Copy link to {{ page['title'] }}">
+        {{ icon('link') }}<span class="link-chip-text">/p/{{ page['id'] }}/</span>{{ icon('copy') }}{{ icon('check') }}
+      </button>
+      <span class="visually-hidden" id="url-{{ page['id'] }}">{{ url_for('serve_page', page_id=page['id'], asset_path='', _external=True) }}</span>
+      <span class="copy-feedback" aria-live="polite"></span>
+
+      <form method="post" action="{{ url_for('dashboard_pin', page_id=page['id']) }}" data-inline>
+        {{ csrf() }}
+        <input type="hidden" name="pinned" value="{{ '0' if is_pinned else '1' }}">
+        <button class="icon-btn pin-btn {% if is_pinned %}is-on{% endif %}" type="submit"
+                aria-pressed="{{ 'true' if is_pinned else 'false' }}"
+                title="{{ 'Unpin' if is_pinned else 'Pin to top' }}" aria-label="{{ 'Unpin' if is_pinned else 'Pin' }} {{ page['title'] }}">{{ icon('pin') }}</button>
+      </form>
+
+      {% if is_active %}
+        <a class="btn btn-pill" href="{{ url_for('serve_page', page_id=page['id'], asset_path='') }}" target="_blank" rel="noopener">Open</a>
+      {% else %}
+        <form method="post" action="{{ url_for('dashboard_status', page_id=page['id']) }}" data-inline>
+          {{ csrf() }}
+          <input type="hidden" name="status" value="active">
+          <button class="btn btn-pill btn-tint" type="submit" title="Put this page back online">Restore</button>
+        </form>
+      {% endif %}
+
+      <details class="menu">
+        <summary class="icon-btn" aria-label="More actions for {{ page['title'] }}" title="More">{{ icon('more') }}</summary>
+        <div class="menu-popover" role="menu">
+          <a role="menuitem" href="{{ url_for('dashboard_edit', page_id=page['id']) }}">{{ icon('edit') }} Edit details…</a>
+          <a role="menuitem" href="{{ url_for('dashboard_download', page_id=page['id']) }}">{{ icon('download') }} Download source</a>
+          <div class="menu-sep" role="separator"></div>
+          <form method="post" action="{{ url_for('dashboard_visibility', page_id=page['id']) }}" data-inline>
+            {{ csrf() }}
+            <input type="hidden" name="visibility" value="{{ 'public' if is_private else 'private' }}">
+            <button role="menuitem" type="submit">
+              {% if is_private %}{{ icon('globe') }} Make public{% else %}{{ icon('lock') }} Make private…{% endif %}
+            </button>
+          </form>
+          {% if is_private %}
+          <form method="post" action="{{ url_for('dashboard_visibility', page_id=page['id']) }}" data-inline>
+            {{ csrf() }}
+            <input type="hidden" name="visibility" value="private">
+            <button role="menuitem" type="submit">{{ icon('key') }} New passcode</button>
+          </form>
+          {% endif %}
+          <div class="menu-sep" role="separator"></div>
+          <p class="menu-label">Move to group</p>
+          {% for group in groups %}
+          <form method="post" action="{{ url_for('dashboard_page_group', page_id=page['id']) }}" data-inline>
+            {{ csrf() }}
+            <input type="hidden" name="group_id" value="{{ group['id'] }}">
+            <button role="menuitemradio" aria-checked="{{ 'true' if page['group_id'] == group['id'] else 'false' }}" type="submit" {% if page['group_id'] == group['id'] %}disabled{% endif %}>
+              {{ icon('folder') }} {{ group['name'] }}{% if page['group_id'] == group['id'] %}<span class="menu-check">{{ icon('check') }}</span>{% endif %}
+            </button>
+          </form>
+          {% endfor %}
+          {% if group_name %}
+          <form method="post" action="{{ url_for('dashboard_page_group', page_id=page['id']) }}" data-inline>
+            {{ csrf() }}
+            <input type="hidden" name="group_id" value="">
+            <button role="menuitem" type="submit">{{ icon('x') }} Remove from group</button>
+          </form>
+          {% endif %}
+          <form method="post" action="{{ url_for('dashboard_page_group', page_id=page['id']) }}" class="menu-inline" data-inline>
+            {{ csrf() }}
+            <label class="visually-hidden" for="new-group-{{ page['id'] }}">New group name</label>
+            <input id="new-group-{{ page['id'] }}" name="new_group" maxlength="80" placeholder="New group…" autocomplete="off" required>
+            <button class="icon-btn" type="submit" aria-label="Create group and move page">{{ icon('plus') }}</button>
+          </form>
+          <div class="menu-sep" role="separator"></div>
+          <form method="post" action="{{ url_for('dashboard_status', page_id=page['id']) }}" data-inline>
+            {{ csrf() }}
+            <input type="hidden" name="status" value="{{ 'archived' if is_active else 'active' }}">
+            <button role="menuitem" type="submit">
+              {% if is_active %}{{ icon('archive') }} Archive<span class="menu-hint">Take offline</span>{% else %}{{ icon('restore') }} Restore<span class="menu-hint">Put back online</span>{% endif %}
+            </button>
+          </form>
+          <a role="menuitem" class="menu-danger" href="{{ url_for('dashboard_delete_confirm', page_id=page['id']) }}">{{ icon('trash') }} Delete…</a>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  {% if generated_passcode and changed_page == page['id'] %}
+  <div class="secret" role="status">
+    <span class="secret-mark">{{ icon('key') }}</span>
+    <div class="secret-body">
+      <strong>Private passcode</strong>
+      <p>Save it now — for security it is shown only once.</p>
+      <div class="secret-value">
+        <code id="generated-passcode-{{ page['id'] }}">{{ generated_passcode }}</code>
+        <button type="button" class="btn btn-pill copy-btn"
+                data-copy-target="generated-passcode-{{ page['id'] }}" data-copy-name="Passcode">
+          {{ icon('copy') }}{{ icon('check') }}<span class="copy-label">Copy</span>
+        </button>
+        <span class="copy-feedback" aria-live="polite"></span>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</li>
+{% endmacro %}
+
 {% block content %}
 {% set archived_count = metrics['total'] - metrics['active'] %}
+<div id="dashboard-live-region" class="library" data-dashboard-version="{{ dashboard_version }}" data-live-url="{{ url_for('dashboard') }}">
 
-<section class="page-head">
-  <div>
-    <h1>Your pages</h1>
-    <p>Everything published to this server, from every connected machine.</p>
-  </div>
-  <div class="page-head-tools">
-    <span class="live-status" data-live-status><i aria-hidden="true"></i><span>Live updates</span></span>
-    <div class="cmd">
-      <code>showme publish ./report</code>
-      <button type="button" class="btn btn-quiet btn-sm btn-icon copy-btn"
-              data-copy-target="publish-command" data-copy-name="Command" aria-label="Copy command">
-        {{ icon('copy') }}{{ icon('check') }}
+  <aside class="sidebar" aria-label="Library">
+    <div class="side-section" role="group" aria-label="Library">
+      <p class="side-label">Library</p>
+      <button type="button" class="side-item" data-view="all" data-view-title="All Pages" aria-pressed="true">
+        {{ icon('stack') }}<span class="side-name">All Pages</span><span class="side-count">{{ metrics['total'] }}</span>
       </button>
-      <span class="visually-hidden" id="publish-command">showme publish ./report</span>
-      <span class="copy-feedback" aria-live="polite"></span>
+      <button type="button" class="side-item" data-view="pinned" data-view-title="Pinned" aria-pressed="false">
+        {{ icon('pin') }}<span class="side-name">Pinned</span><span class="side-count">{{ metrics['pinned'] }}</span>
+      </button>
+      <button type="button" class="side-item side-live" data-view="live" data-view-title="Live" aria-pressed="false">
+        {{ icon('broadcast') }}<span class="side-name">Live</span><span class="side-count">{{ metrics['active'] }}</span>
+      </button>
+      <button type="button" class="side-item" data-view="private" data-view-title="Private" aria-pressed="false">
+        {{ icon('lock') }}<span class="side-name">Private</span><span class="side-count">{{ metrics['private'] }}</span>
+      </button>
+      <button type="button" class="side-item" data-view="archived" data-view-title="Archived" aria-pressed="false">
+        {{ icon('archive') }}<span class="side-name">Archived</span><span class="side-count">{{ archived_count }}</span>
+      </button>
     </div>
-  </div>
-</section>
 
-<div id="dashboard-live-region" data-dashboard-version="{{ dashboard_version }}" data-live-url="{{ url_for('dashboard') }}">
-<p class="notice">
-  {{ icon('alert') }}
-  <span><strong>Only publish content you trust.</strong> Uploaded HTML and JavaScript are served as-is and are not sanitized.</span>
-</p>
-
-<section class="panel pages-panel">
-  {% if pages %}
-  <div class="panel-bar">
-    <div class="segmented" role="group" aria-label="Filter pages">
-      <input class="seg-input" type="radio" name="page-filter" id="filter-all" checked>
-      <label class="seg" for="filter-all">All <b>{{ metrics['total'] }}</b></label>
-      <input class="seg-input" type="radio" name="page-filter" id="filter-live">
-      <label class="seg" for="filter-live">Live <b>{{ metrics['active'] }}</b></label>
-      <input class="seg-input" type="radio" name="page-filter" id="filter-private">
-      <label class="seg" for="filter-private">Private <b>{{ metrics['private'] }}</b></label>
-      <input class="seg-input" type="radio" name="page-filter" id="filter-archived">
-      <label class="seg" for="filter-archived">Archived <b>{{ archived_count }}</b></label>
+    <div class="side-section" role="group" aria-label="Groups">
+      <p class="side-label">Groups</p>
+      {% for group in groups %}
+      <button type="button" class="side-item" data-view="group-{{ group['id'] }}" data-view-title="{{ group['name'] }}" aria-pressed="false">
+        {{ icon('folder') }}<span class="side-name">{{ group['name'] }}</span><span class="side-count">{{ group_counts[group['id']] }}</span>
+      </button>
+      {% endfor %}
+      {% if groups %}
+      <button type="button" class="side-item side-muted" data-view="ungrouped" data-view-title="Not in a group" aria-pressed="false">
+        {{ icon('file') }}<span class="side-name">Not in a group</span><span class="side-count">{{ metrics['ungrouped'] }}</span>
+      </button>
+      {% endif %}
+      <details class="side-new">
+        <summary class="side-item side-add">{{ icon('plus') }}<span class="side-name">New Group</span></summary>
+        <form method="post" action="{{ url_for('dashboard_group_create') }}" class="side-new-form" data-inline>
+          {{ csrf() }}
+          <label class="visually-hidden" for="new-group-name">Group name</label>
+          <input id="new-group-name" name="name" maxlength="80" placeholder="Group name" autocomplete="off" required>
+          <button class="btn btn-pill btn-primary" type="submit">Create</button>
+        </form>
+      </details>
     </div>
-    <div class="filter-controls">
-      <label class="search-control">
+  </aside>
+
+  <section class="content" aria-labelledby="view-heading">
+    <div class="content-head">
+      <div class="content-title">
+        <h1 id="view-heading" data-view-heading>All Pages</h1>
+        <p class="content-sub"><span data-view-count>{{ metrics['total'] }} page{% if metrics['total'] != 1 %}s{% endif %}</span><span class="visually-hidden"> · Your pages from every connected machine</span></p>
+      </div>
+      {% for group in groups %}
+      <div class="group-tools" data-group-tools="group-{{ group['id'] }}" hidden>
+        <details class="menu">
+          <summary class="btn btn-pill" aria-label="Group options">{{ icon('folder') }} Group {{ icon('chevron-down') }}</summary>
+          <div class="menu-popover menu-wide" role="menu">
+            <form method="post" action="{{ url_for('dashboard_group_rename', group_id=group['id']) }}" class="menu-inline" data-inline>
+              {{ csrf() }}
+              <label class="visually-hidden" for="rename-group-{{ group['id'] }}">Rename group</label>
+              <input id="rename-group-{{ group['id'] }}" name="name" maxlength="80" value="{{ group['name'] }}" required>
+              <button class="btn btn-pill" type="submit">Rename</button>
+            </form>
+            <div class="menu-sep" role="separator"></div>
+            <form method="post" action="{{ url_for('dashboard_group_delete', group_id=group['id']) }}" data-inline data-confirm="Delete the group “{{ group['name'] }}”? Its pages are kept and stay online.">
+              {{ csrf() }}
+              <button role="menuitem" class="menu-danger" type="submit">{{ icon('trash') }} Delete group<span class="menu-hint">Pages are kept</span></button>
+            </form>
+          </div>
+        </details>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="toolbar">
+      <label class="search-field">
         <span class="visually-hidden">Search pages</span>
         {{ icon('search') }}
-        <input type="search" data-page-search placeholder="Search pages" autocomplete="off">
+        <input type="search" data-page-search placeholder="Search" autocomplete="off">
       </label>
-      <label class="machine-control">
+      <label class="select-field">
         <span class="visually-hidden">Filter by machine</span>
         {{ icon('machine') }}
         <select data-machine-filter>
           <option value="">All machines</option>
           {% for machine in machines %}<option value="{{ machine }}">{{ machine }}</option>{% endfor %}
         </select>
+        {{ icon('chevron-down', 'select-chevron') }}
       </label>
+      <span class="live-status" data-live-status title="The list refreshes automatically"><i aria-hidden="true"></i><span>Up to date</span></span>
     </div>
-  </div>
 
-  <ul class="page-rows">
-  {% for page in pages %}
-    {% set is_active = page['status'] == 'active' %}
-    {% set is_private = page['visibility'] == 'private' %}
-    {% set source_name = page['source_name'] or 'Unknown machine' %}
-    <li class="page-row {% if not is_active %}is-archived{% endif %}" data-page-id="{{ page['id'] }}"
-        data-state="{{ 'live' if is_active else 'archived' }} {{ 'private' if is_private else 'public' }}"
-        data-machine="{{ source_name }}" data-search="{{ (page['title'] ~ ' ' ~ page['description'] ~ ' ' ~ page['id'] ~ ' ' ~ source_name)|lower }}">
-      <div class="row-main">
-        <div class="row-info">
-          <div class="row-title">
-            <h3>{{ page['title'] }}</h3>
-            {% if is_private %}
-              <span class="tag tag-private">Private</span>
-            {% else %}
-              <span class="tag tag-public">Public</span>
-            {% endif %}
-            {% if not is_active %}<span class="tag tag-archived">Archived</span>{% endif %}
-          </div>
-          {% if page['description'] %}<p class="row-description">{{ page['description'] }}</p>{% endif %}
-          <div class="row-meta">
-            <button type="button" class="link-chip copy-btn"
-                    data-copy-target="url-{{ page['id'] }}" data-copy-name="Link"
-                    title="Copy link" aria-label="Copy link to {{ page['title'] }}">
-              <span>/p/{{ page['id'] }}/</span>{{ icon('copy') }}{{ icon('check') }}
-            </button>
-            <span class="visually-hidden" id="url-{{ page['id'] }}">{{ url_for('serve_page', page_id=page['id'], asset_path='', _external=True) }}</span>
-            <span class="copy-feedback" aria-live="polite"></span>
-            <span class="dot-sep" aria-hidden="true">·</span>
-            <span>Updated <time datetime="{{ page['updated_at'] }}">{{ page['updated_at'][:10] }}</time></span>
-            <span class="dot-sep" aria-hidden="true">·</span>
-            <span class="row-machine">{{ icon('machine') }} {{ source_name }}</span>
-          </div>
-        </div>
+    <div class="view-note" data-view-note="archived" hidden>
+      {{ icon('info') }}
+      <p><strong>Archived pages are offline.</strong> Their links show “not found” to visitors until you restore them. Files and settings are kept.</p>
+    </div>
 
-        <div class="row-actions">
-          {% if is_active %}
-            <a class="btn btn-outline btn-sm" href="{{ url_for('serve_page', page_id=page['id'], asset_path='') }}" target="_blank" rel="noopener">
-              Open {{ icon('external') }}
-            </a>
-          {% endif %}
-          <form method="post" action="{{ url_for('dashboard_visibility', page_id=page['id']) }}">
-            <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
-            <input type="hidden" name="visibility" value="{{ 'public' if is_private else 'private' }}">
-            <button class="btn btn-outline btn-sm" type="submit">
-              {% if is_private %}{{ icon('globe') }} Make public{% else %}{{ icon('lock') }} Make private{% endif %}
-            </button>
-          </form>
-          <details class="menu">
-            <summary aria-label="More actions for {{ page['title'] }}">{{ icon('more') }}</summary>
-            <div class="menu-popover">
-              <a href="{{ url_for('dashboard_edit', page_id=page['id']) }}">{{ icon('edit') }} Edit details</a>
-              <a href="{{ url_for('dashboard_download', page_id=page['id']) }}">{{ icon('download') }} Download source</a>
-              <div class="menu-sep" role="separator"></div>
-              {% if is_private %}
-              <form method="post" action="{{ url_for('dashboard_visibility', page_id=page['id']) }}">
-                <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
-                <input type="hidden" name="visibility" value="private">
-                <button type="submit">{{ icon('key') }} New passcode</button>
-              </form>
-              {% endif %}
-              <form method="post" action="{{ url_for('dashboard_status', page_id=page['id']) }}">
-                <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
-                <input type="hidden" name="status" value="{{ 'archived' if is_active else 'active' }}">
-                <button type="submit">
-                  {% if is_active %}{{ icon('archive') }} Archive page{% else %}{{ icon('restore') }} Restore page{% endif %}
-                </button>
-              </form>
-              <div class="menu-sep" role="separator"></div>
-              <a class="menu-danger" href="{{ url_for('dashboard_delete_confirm', page_id=page['id']) }}">{{ icon('trash') }} Delete permanently</a>
-            </div>
-          </details>
+    {% if pages %}
+      {% set pinned_pages = pages|selectattr('pinned')|list %}
+      {% set other_pages = pages|rejectattr('pinned')|list %}
+      <section class="list-section" data-section="pinned" {% if not pinned_pages %}hidden{% endif %}>
+        <h2 class="list-label">{{ icon('pin') }} Pinned</h2>
+        <ul class="list">{% for page in pinned_pages %}{{ page_row(page) }}{% endfor %}</ul>
+      </section>
+      <section class="list-section" data-section="rest" {% if not other_pages %}hidden{% endif %}>
+        <h2 class="list-label" data-rest-label {% if not pinned_pages %}hidden{% endif %}>Everything else</h2>
+        <ul class="list">{% for page in other_pages %}{{ page_row(page) }}{% endfor %}</ul>
+      </section>
+
+      <div class="filter-empty" aria-live="polite">
+        <span class="empty-mark" aria-hidden="true">{{ icon('search') }}</span>
+        <p data-empty-text>No pages here.</p>
+      </div>
+    {% else %}
+      <div class="empty">
+        <span class="empty-mark" aria-hidden="true">{{ icon('file') }}</span>
+        <h3>No pages yet</h3>
+        <p>Make a folder with an <code>index.html</code>, then publish it from any machine running the CLI.</p>
+        <div class="cmd">
+          <code id="publish-command">showme publish ./my-report</code>
+          <button type="button" class="icon-btn copy-btn" data-copy-target="publish-command" data-copy-name="Command" aria-label="Copy command">{{ icon('copy') }}{{ icon('check') }}</button>
+          <span class="copy-feedback" aria-live="polite"></span>
         </div>
       </div>
+    {% endif %}
 
-      {% if generated_passcode and changed_page == page['id'] %}
-      <div class="secret" role="status">
-        {{ icon('key') }}
-        <div class="secret-body">
-          <strong>Private passcode</strong>
-          <p>Save it now — for security it is shown only once.</p>
-          <div class="secret-value">
-            <code id="generated-passcode-{{ page['id'] }}">{{ generated_passcode }}</code>
-            <button type="button" class="btn btn-outline btn-sm copy-btn"
-                    data-copy-target="generated-passcode-{{ page['id'] }}" data-copy-name="Passcode">
-              {{ icon('copy') }}{{ icon('check') }}<span class="copy-label">Copy</span>
-            </button>
-            <span class="copy-feedback" aria-live="polite"></span>
-          </div>
-        </div>
-      </div>
-      {% endif %}
-    </li>
-  {% endfor %}
-  </ul>
-
-  <div class="filter-empty" aria-live="polite"><p>No pages match your filters.</p></div>
-
-  {% else %}
-  <div class="empty">
-    <span class="empty-mark" aria-hidden="true">{{ icon('file') }}</span>
-    <h3>No pages published yet</h3>
-    <p>Create a directory containing <code>index.html</code>, then publish it from any machine running the CLI.</p>
-    <span class="cmd"><code>showme publish ./my-report</code></span>
-  </div>
-  {% endif %}
-</section>
+    <p class="footnote">{{ icon('alert') }} Only publish content you trust — uploaded HTML and JavaScript are served as-is.</p>
+  </section>
 </div>
 {% endblock %}

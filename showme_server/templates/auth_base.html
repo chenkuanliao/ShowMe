@@ -1,33 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if theme != 'system' %} data-theme="{{ theme }}"{% endif %}>
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="dark">
-    <meta name="theme-color" content="#18212b">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    {% include "_theme_meta.html" %}
     <title>{% block title %}ShowMe{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=asset_version) }}">
   </head>
   <body class="auth-page">
+    {% with messages = get_flashed_messages() %}
+      {% if messages %}<div class="toasts">{% for message in messages %}<div class="toast" role="status"><span>{{ message }}</span></div>{% endfor %}</div>{% endif %}
+    {% endwith %}
     <main class="auth-shell">
-      <section class="auth-story">
-        <a class="wordmark" href="{{ url_for('root') }}">ShowMe</a>
-        <div class="story-copy">
-          <h1>Publish rich reports without running another local server.</h1>
-          <p>Keep agent-generated dashboards, analyses, and visual summaries organised and reachable from anywhere.</p>
-        </div>
-        <ul class="story-points">
-          <li>Directory uploads</li>
-          <li>Private links</li>
-          <li>Full control</li>
-        </ul>
-      </section>
-      <section class="auth-panel">
-        <div class="auth-card">
-          {% block content %}{% endblock %}
-        </div>
-        <p class="auth-foot">{% block footnote %}Self-hosted on your own infrastructure{% endblock %}</p>
-      </section>
+      <span class="auth-logo" aria-hidden="true"></span>
+      <div class="auth-card">
+        {% block content %}{% endblock %}
+      </div>
+      <p class="auth-foot">{% block footnote %}ShowMe · Self-hosted on your own infrastructure{% endblock %}</p>
     </main>
   </body>
 </html>

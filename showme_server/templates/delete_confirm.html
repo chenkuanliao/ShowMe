@@ -2,35 +2,26 @@
 {% from "_icons.html" import icon %}
 {% block title %}Delete {{ page['title'] }} · ShowMe{% endblock %}
 {% block content %}
-<div class="narrow-page">
-<section class="page-head">
-  <div>
-    <h1>Delete this page?</h1>
-    <p>Its files and dashboard record are removed immediately. This cannot be undone.</p>
-  </div>
-</section>
-
-<section class="panel danger-panel">
-  <div class="danger-head">
-    <span class="danger-mark" aria-hidden="true">{{ icon('trash') }}</span>
-    <div>
-      <h2>{{ page['title'] }}</h2>
-      <p>Every existing link to this page will stop working. Archive it instead if you only want to take it offline.</p>
-    </div>
-  </div>
-  <dl class="summary-list">
-    <div><dt>Page ID</dt><dd><code>{{ page['id'] }}</code></dd></div>
-    <div><dt>Link</dt><dd><code>/p/{{ page['id'] }}/</code></dd></div>
-    <div><dt>Visibility</dt><dd>{{ page['visibility'] }}</dd></div>
-    <div><dt>Status</dt><dd>{{ page['status'] }}</dd></div>
-  </dl>
-  <div class="danger-foot">
-    <a class="btn btn-outline" href="{{ url_for('dashboard') }}">Cancel</a>
+<div class="sheet sheet-center">
+  <span class="sheet-mark danger" aria-hidden="true">{{ icon('trash') }}</span>
+  <h1>Delete “{{ page['title'] }}”?</h1>
+  <p>Its files are removed and every link to <code>/p/{{ page['id'] }}/</code> stops working. This can’t be undone.</p>
+  {% if page['status'] == 'active' %}
+  <p class="sheet-tip">Just want it offline? <strong>Archive</strong> keeps the files so you can restore it later.</p>
+  {% endif %}
+  <div class="sheet-actions">
+    <a class="btn" href="{{ url_for('dashboard') }}">Cancel</a>
+    {% if page['status'] == 'active' %}
+    <form method="post" action="{{ url_for('dashboard_status', page_id=page['id']) }}">
+      <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
+      <input type="hidden" name="status" value="archived">
+      <button class="btn" type="submit">{{ icon('archive') }} Archive instead</button>
+    </form>
+    {% endif %}
     <form method="post" action="{{ url_for('dashboard_delete', page_id=page['id']) }}">
       <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
-      <button class="btn btn-solid-danger" type="submit">Delete permanently</button>
+      <button class="btn btn-destructive" type="submit">Delete</button>
     </form>
   </div>
-</section>
 </div>
 {% endblock %}

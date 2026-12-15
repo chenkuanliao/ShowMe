@@ -1,40 +1,54 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if theme != 'system' %} data-theme="{{ theme }}"{% endif %}>
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="dark">
-    <meta name="theme-color" content="#18212b">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    {% include "_theme_meta.html" %}
     <title>{% block title %}ShowMe{% endblock %}</title>
     <link rel="stylesheet" data-showme-asset="style" href="{{ url_for('static', filename='style.css', v=asset_version) }}">
     <script data-showme-asset="script" src="{{ url_for('static', filename='app.js', v=asset_version) }}" defer></script>
   </head>
-  <body class="app-page">
+  <body class="app-page {% block body_class %}{% endblock %}">
     {%- from "_icons.html" import icon -%}
+    {% set pages_endpoints = ['dashboard', 'dashboard_edit', 'dashboard_download', 'dashboard_visibility', 'dashboard_status', 'dashboard_delete', 'dashboard_delete_confirm', 'dashboard_pin', 'dashboard_page_group'] %}
     <header class="app-header">
       <div class="header-inner">
-        <a class="wordmark" href="{{ url_for('dashboard') }}">ShowMe</a>
+        <a class="wordmark" href="{{ url_for('dashboard') }}"><span class="wordmark-glyph" aria-hidden="true"></span>ShowMe</a>
         {% if g.admin_session %}
           <nav class="app-nav" aria-label="Primary">
-            <a href="{{ url_for('dashboard') }}" {% if request.endpoint in ['dashboard', 'dashboard_edit', 'dashboard_download', 'dashboard_visibility', 'dashboard_status', 'dashboard_delete', 'dashboard_delete_confirm'] %}aria-current="page"{% endif %}>Pages</a>
-            <a href="{{ url_for('tokens') }}" {% if request.endpoint in ['tokens', 'revoke_token'] %}aria-current="page"{% endif %}>API tokens</a>
-            <a href="{{ url_for('settings') }}" {% if request.endpoint == 'settings' %}aria-current="page"{% endif %}>Settings</a>
+            <a href="{{ url_for('dashboard') }}" {% if request.endpoint in pages_endpoints %}aria-current="page"{% endif %}>Pages</a>
+            <a href="{{ url_for('settings') }}" {% if request.endpoint in ['settings', 'tokens', 'revoke_token', 'appearance'] %}aria-current="page"{% endif %}>Settings</a>
           </nav>
           <div class="header-end">
+            <details class="menu theme-menu">
+              <summary class="icon-btn" title="Appearance" aria-label="Appearance">{{ icon('appearance') }}</summary>
+              <form class="menu-popover" role="menu" method="post" action="{{ url_for('appearance') }}">
+                <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
+                <input type="hidden" name="next" value="{{ request.path }}">
+                <p class="menu-label">Appearance</p>
+                {% for value, label, glyph in [('system', 'System', 'machine'), ('light', 'Light', 'sun'), ('dark', 'Dark', 'moon')] %}
+                <button type="submit" name="theme" value="{{ value }}" role="menuitemradio" data-theme-choice="{{ value }}" aria-checked="{{ 'true' if theme == value else 'false' }}">
+                  {{ icon(glyph) }} {{ label }}<span class="menu-check">{{ icon('check') }}</span>
+                </button>
+                {% endfor %}
+              </form>
+            </details>
             <form method="post" action="{{ url_for('logout') }}">
               <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
-              <button class="btn btn-quiet btn-sm" type="submit">{{ icon('logout') }} Log out</button>
+              <button class="icon-btn" type="submit" title="Log out" aria-label="Log out">{{ icon('logout') }}</button>
             </form>
           </div>
         {% endif %}
       </div>
     </header>
-    <main class="app-main">
+    <div class="toasts" data-toasts aria-live="polite">
       {% with messages = get_flashed_messages() %}
         {% for message in messages %}
           <div class="toast" role="status">{{ icon('check') }}<span>{{ message }}</span></div>
         {% endfor %}
       {% endwith %}
+    </div>
+    <main class="app-main">
       {% block content %}{% endblock %}
     </main>
   </body>

@@ -1,0 +1,21 @@
+{% extends "_settings_layout.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Appearance · ShowMe{% endblock %}
+{% block settings_body %}
+<header class="pane-head">
+  <h2>Appearance</h2>
+  <p>Choose how ShowMe looks on this browser. <strong>System</strong> follows your device’s light or dark setting automatically.</p>
+</header>
+
+<form method="post" action="{{ url_for('appearance') }}" class="theme-choices" role="radiogroup" aria-label="Appearance">
+  <input type="hidden" name="csrf_token" value="{{ g.admin_session['csrf_token'] }}">
+  {% for value, label, thumb in [('system', 'System', 'thumb-auto'), ('light', 'Light', 'thumb-light'), ('dark', 'Dark', 'thumb-dark')] %}
+  <button type="submit" name="theme" value="{{ value }}" class="theme-choice" role="radio"
+          data-theme-choice="{{ value }}" aria-checked="{{ 'true' if theme == value else 'false' }}">
+    <span class="theme-thumb {{ thumb }}" aria-hidden="true"></span>
+    <span class="theme-label">{{ label }}</span>
+  </button>
+  {% endfor %}
+</form>
+<p class="field-hint">Shown on the dashboard, sign-in screens and private-page passcode prompts. Published pages keep their own styling.</p>
+{% endblock %}

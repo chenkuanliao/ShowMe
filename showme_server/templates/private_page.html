@@ -1,17 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if theme != 'system' %} data-theme="{{ theme }}"{% endif %}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="dark">
-    <meta name="theme-color" content="#18212b">
+    {% include "_theme_meta.html" %}
     <title>Private page · ShowMe</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=asset_version) }}">
   </head>
-  <body class="gate-page">
+  <body class="auth-page gate-page">
     {%- from "_icons.html" import icon -%}
-    <span class="wordmark">ShowMe</span>
-    <main class="auth-card">
+    <main class="auth-shell"><div class="auth-card">
       <span class="auth-mark" aria-hidden="true">{{ icon('lock') }}</span>
       <h1>{{ page['title'] }}</h1>
       <p>This page is private. Enter its passcode to continue.</p>
@@ -22,9 +20,10 @@
           <input type="text" name="passcode" autocomplete="one-time-code" autocapitalize="none"
                  autocorrect="off" spellcheck="false" required autofocus>
         </label>
-        <button class="btn btn-primary btn-block" type="submit">View page</button>
+        <button class="btn btn-primary btn-block btn-lg" type="submit">View page</button>
       </form>
-    </main>
+    </div>
     <p class="auth-foot">Protected by ShowMe</p>
+    </main>
   </body>
 </html>
