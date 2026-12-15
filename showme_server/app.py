@@ -117,6 +117,11 @@ def init_db() -> None:
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS page_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
         """
     )
     page_columns = {row[1] for row in connection.execute("PRAGMA table_info(pages)")}
@@ -130,6 +135,11 @@ def init_db() -> None:
             )
     if "description" not in page_columns:
         connection.execute("ALTER TABLE pages ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+    # Dashboard organisation (additive; ignored by the API and older servers).
+    if "pinned" not in page_columns:
+        connection.execute("ALTER TABLE pages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+    if "group_id" not in page_columns:
+        connection.execute("ALTER TABLE pages ADD COLUMN group_id INTEGER")
     connection.execute("DELETE FROM sessions WHERE expires_at < ?", (int(time.time()),))
     admin_exists = connection.execute("SELECT 1 FROM admin WHERE id = 1").fetchone()
     connection.commit()
@@ -170,6 +180,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         app.config.update(test_config)
     init_db()
     app.teardown_appcontext(close_db)
+    app.jinja_env.filters["friendly_date"] = friendly_date
 
     @app.after_request
     def security_headers(response):
@@ -298,8 +309,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         page = get_db().execute("SELECT * FROM pages WHERE id = ?", (page_id,)).fetchone()
         if not page:
             abort(404)
+        groups = list_groups()
         if request.method == "GET":
-            return render_template("edit_page.html", page=page)
+            return render_template("edit_page.html", page=page, groups=groups)
         require_csrf()
         title = request.form.get("title", "").strip()[:160]
         description = request.form.get("description", "").strip()[:2000]
@@ -307,6 +319,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             return render_template(
                 "edit_page.html",
                 page=page,
+                groups=groups,
                 error="Give the page a name.",
                 form_title=request.form.get("title", ""),
                 form_description=description,
@@ -315,6 +328,11 @@ def create_app(test_config: dict | None = None) -> Flask:
             "UPDATE pages SET title = ?, description = ?, updated_at = ? WHERE id = ?",
             (title, description, utcnow(), page_id),
         )
+        if "group_id" in request.form:
+            get_db().execute(
+                "UPDATE pages SET group_id = ? WHERE id = ?",
+                (parse_group_id(request.form.get("group_id", "")), page_id),
+            )
         get_db().commit()
         flash("Page details updated.")
         return redirect(url_for("dashboard"))
@@ -410,7 +428,77 @@ def create_app(test_config: dict | None = None) -> Flask:
         if cursor.rowcount == 0:
             abort(404)
         get_db().commit()
-        flash("Page status updated.")
+        flash("Page restored and live again." if status_value == "active" else "Page archived. Its link is offline until you restore it.")
+        return redirect(url_for("dashboard"))
+
+    @app.post("/admin/pages/<page_id>/pin")
+    @admin_required
+    def dashboard_pin(page_id: str):
+        require_csrf()
+        pinned = 1 if request.form.get("pinned", "") == "1" else 0
+        cursor = get_db().execute("UPDATE pages SET pinned = ? WHERE id = ?", (pinned, page_id))
+        if cursor.rowcount == 0:
+            abort(404)
+        get_db().commit()
+        flash("Pinned." if pinned else "Unpinned.")
+        return redirect(url_for("dashboard"))
+
+    @app.post("/admin/pages/<page_id>/group")
+    @admin_required
+    def dashboard_page_group(page_id: str):
+        require_csrf()
+        db = get_db()
+        if not db.execute("SELECT 1 FROM pages WHERE id = ?", (page_id,)).fetchone():
+            abort(404)
+        new_name = request.form.get("new_group", "").strip()[:80]
+        if new_name:
+            group_id = create_group(new_name)
+        else:
+            group_id = parse_group_id(request.form.get("group_id", ""))
+        db.execute("UPDATE pages SET group_id = ? WHERE id = ?", (group_id, page_id))
+        db.commit()
+        flash("Moved to group." if group_id else "Removed from group.")
+        return redirect(url_for("dashboard"))
+
+    @app.post("/admin/groups")
+    @admin_required
+    def dashboard_group_create():
+        require_csrf()
+        name = request.form.get("name", "").strip()[:80]
+        if not name:
+            flash("Give the group a name.")
+            return redirect(url_for("dashboard"))
+        create_group(name)
+        get_db().commit()
+        flash(f"Group “{name}” created.")
+        return redirect(url_for("dashboard"))
+
+    @app.post("/admin/groups/<int:group_id>/rename")
+    @admin_required
+    def dashboard_group_rename(group_id: int):
+        require_csrf()
+        name = request.form.get("name", "").strip()[:80]
+        if not name:
+            flash("Give the group a name.")
+            return redirect(url_for("dashboard"))
+        cursor = get_db().execute("UPDATE page_groups SET name = ? WHERE id = ?", (name, group_id))
+        if cursor.rowcount == 0:
+            abort(404)
+        get_db().commit()
+        flash("Group renamed.")
+        return redirect(url_for("dashboard"))
+
+    @app.post("/admin/groups/<int:group_id>/delete")
+    @admin_required
+    def dashboard_group_delete(group_id: int):
+        require_csrf()
+        db = get_db()
+        cursor = db.execute("DELETE FROM page_groups WHERE id = ?", (group_id,))
+        if cursor.rowcount == 0:
+            abort(404)
+        db.execute("UPDATE pages SET group_id = NULL WHERE group_id = ?", (group_id,))
+        db.commit()
+        flash("Group removed. Its pages were kept.")
         return redirect(url_for("dashboard"))
 
     @app.post("/admin/pages/<page_id>/delete")
@@ -755,12 +843,71 @@ def api_required(view):
     return wrapped
 
 
+def list_groups():
+    return get_db().execute("SELECT id, name FROM page_groups ORDER BY name COLLATE NOCASE, id").fetchall()
+
+
+def parse_group_id(value: str) -> int | None:
+    try:
+        group_id = int(value)
+    except (TypeError, ValueError):
+        return None
+    row = get_db().execute("SELECT id FROM page_groups WHERE id = ?", (group_id,)).fetchone()
+    return row["id"] if row else None
+
+
+def create_group(name: str) -> int:
+    existing = get_db().execute(
+        "SELECT id FROM page_groups WHERE name = ? COLLATE NOCASE", (name,)
+    ).fetchone()
+    if existing:
+        return existing["id"]
+    cursor = get_db().execute(
+        "INSERT INTO page_groups(name, created_at) VALUES(?, ?)", (name, utcnow())
+    )
+    return cursor.lastrowid
+
+
+def friendly_date(value: str | None) -> str:
+    if not value:
+        return ""
+    try:
+        stamp = datetime.fromisoformat(value)
+    except ValueError:
+        return value[:10]
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    seconds = (now - stamp).total_seconds()
+    if seconds < 60:
+        return "Just now"
+    if seconds < 3600:
+        return f"{int(seconds // 60)} min ago"
+    if seconds < 86400 and stamp.date() == now.date():
+        return f"{int(seconds // 3600)} hr ago"
+    if (now.date() - stamp.date()).days == 1:
+        return "Yesterday"
+    if stamp.year == now.year:
+        return f"{stamp:%b} {stamp.day}"
+    return f"{stamp:%b} {stamp.day}, {stamp.year}"
+
+
 def render_dashboard(**context):
-    pages = get_db().execute("SELECT * FROM pages ORDER BY created_at DESC").fetchall()
+    pages = get_db().execute(
+        "SELECT * FROM pages ORDER BY pinned DESC, created_at DESC"
+    ).fetchall()
+    groups = list_groups()
+    group_names = {group["id"]: group["name"] for group in groups}
+    group_counts = {group["id"]: 0 for group in groups}
+    for page in pages:
+        if page["group_id"] in group_counts:
+            group_counts[page["group_id"]] += 1
     metrics = {
         "total": len(pages),
         "active": sum(page["status"] == "active" for page in pages),
         "private": sum(page["visibility"] == "private" for page in pages),
+        "pinned": sum(bool(page["pinned"]) for page in pages),
+        "ungrouped": sum(page["group_id"] not in group_names for page in pages),
     }
     machines = sorted({page["source_name"] or "Unknown machine" for page in pages}, key=str.casefold)
     state = [
@@ -772,15 +919,20 @@ def render_dashboard(**context):
             page["status"],
             page["source_name"],
             page["updated_at"],
+            page["pinned"],
+            page["group_id"],
         ]
         for page in pages
-    ]
+    ] + [[group["id"], group["name"]] for group in groups]
     dashboard_version = hash_secret(json.dumps(state, separators=(",", ":")))[:16]
     return render_template(
         "dashboard.html",
         pages=pages,
         metrics=metrics,
         machines=machines,
+        groups=groups,
+        group_names=group_names,
+        group_counts=group_counts,
         dashboard_version=dashboard_version,
         **context,
     )

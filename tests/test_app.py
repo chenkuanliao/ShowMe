@@ -280,3 +280,123 @@ def test_rejects_unsafe_and_incomplete_archives():
     )
     assert unsafe.status_code == 400
     assert "unsafe path" in unsafe.get_json()["error"]
+
+
+def _login_and_csrf(client) -> str:
+    setup_server(client)
+    match = re.search(rb'name="csrf_token" value="([^"]+)"', client.get("/admin").data)
+    assert match
+    return match.group(1).decode()
+
+
+def _insert_page(app, page_id: str, title: str, status: str = "active") -> None:
+    with app.app_context():
+        from showme_server.app import SITES_DIR, get_db, utcnow
+
+        now = utcnow()
+        get_db().execute(
+            "INSERT INTO pages(id, title, visibility, status, created_at, updated_at) VALUES(?, ?, 'public', ?, ?, ?)",
+            (page_id, title, status, now, now),
+        )
+        get_db().commit()
+        (SITES_DIR / page_id).mkdir(parents=True, exist_ok=True)
+        (SITES_DIR / page_id / "index.html").write_text("<h1>hi</h1>", encoding="utf-8")
+
+
+def test_pin_and_group_organisation():
+    app = create_app({"TESTING": True, "SECURE_COOKIES": False})
+    client = app.test_client()
+    csrf = _login_and_csrf(client)
+    _insert_page(app, "pageone", "First")
+    _insert_page(app, "pagetwo", "Second")
+
+    # Pinning does not change the content timestamp and lists the page first.
+    with app.app_context():
+        from showme_server.app import get_db
+
+        before = get_db().execute("SELECT updated_at FROM pages WHERE id = 'pageone'").fetchone()[0]
+    response = client.post("/admin/pages/pageone/pin", data={"csrf_token": csrf, "pinned": "1"}, follow_redirects=True)
+    assert response.status_code == 200
+    assert b'data-section="pinned"' in response.data
+    pinned_section = response.data.split(b'data-section="pinned"')[1].split(b'data-section="rest"')[0]
+    assert b'data-page-id="pageone"' in pinned_section
+    assert b'data-page-id="pagetwo"' not in pinned_section
+    with app.app_context():
+        from showme_server.app import get_db
+
+        row = get_db().execute("SELECT pinned, updated_at FROM pages WHERE id = 'pageone'").fetchone()
+        assert row[0] == 1 and row[1] == before
+    assert client.post("/admin/pages/pageone/pin", data={"pinned": "1"}).status_code == 403
+    assert client.post("/admin/pages/missing/pin", data={"csrf_token": csrf, "pinned": "1"}).status_code == 404
+
+    # Groups: create from a page menu, reuse by name, rename, delete (pages survive).
+    client.post("/admin/pages/pageone/group", data={"csrf_token": csrf, "new_group": "Benchmarks"})
+    client.post("/admin/pages/pagetwo/group", data={"csrf_token": csrf, "new_group": "benchmarks"})
+    with app.app_context():
+        from showme_server.app import get_db
+
+        groups = get_db().execute("SELECT id, name FROM page_groups").fetchall()
+        assert [tuple(group) for group in groups] == [(groups[0][0], "Benchmarks")]
+        group_id = groups[0][0]
+        assert get_db().execute("SELECT COUNT(*) FROM pages WHERE group_id = ?", (group_id,)).fetchone()[0] == 2
+    dashboard = client.get("/admin").data
+    assert f'data-view="group-{group_id}"'.encode() in dashboard
+    assert f'data-group="group-{group_id}"'.encode() in dashboard
+
+    client.post(f"/admin/groups/{group_id}/rename", data={"csrf_token": csrf, "name": "Perf runs"})
+    assert b"Perf runs" in client.get("/admin").data
+    client.post("/admin/pages/pagetwo/group", data={"csrf_token": csrf, "group_id": ""})
+    client.post("/admin/groups", data={"csrf_token": csrf, "name": "Empty"})
+    client.post(f"/admin/groups/{group_id}/delete", data={"csrf_token": csrf})
+    with app.app_context():
+        from showme_server.app import get_db
+
+        assert get_db().execute("SELECT COUNT(*) FROM pages").fetchone()[0] == 2
+        assert get_db().execute("SELECT COUNT(*) FROM pages WHERE group_id IS NOT NULL").fetchone()[0] == 0
+        assert [row[0] for row in get_db().execute("SELECT name FROM page_groups")] == ["Empty"]
+
+    # Archiving reads clearly as "offline" and the public link stops serving.
+    response = client.post("/admin/pages/pagetwo/status", data={"csrf_token": csrf, "status": "archived"}, follow_redirects=True)
+    assert b"Offline" in response.data
+    assert client.get("/p/pagetwo/").status_code == 404
+    # The API shape is unchanged by dashboard organisation.
+    with app.app_context():
+        from showme_server.app import get_db, hash_secret, utcnow
+
+        get_db().execute(
+            "INSERT INTO api_tokens(name, token_hash, created_at) VALUES(?, ?, ?)",
+            ("t", hash_secret("org-token"), utcnow()),
+        )
+        get_db().commit()
+    api_page = client.get("/api/pages", headers={"Authorization": "Bearer org-token"}).get_json()["pages"][0]
+    assert "pinned" not in api_page and "group_id" not in api_page
+
+
+def test_older_database_migrates_with_organisation_columns():
+    import sqlite3
+
+    from showme_server.app import DB_PATH
+
+    connection = sqlite3.connect(DB_PATH)
+    connection.executescript(
+        """
+        CREATE TABLE admin (id INTEGER PRIMARY KEY CHECK (id = 1), password_hash TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, csrf_token TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, last_used_at TEXT);
+        CREATE TABLE pages (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')), passcode_hash TEXT, status TEXT NOT NULL CHECK (status IN ('active', 'archived')), source_name TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO pages VALUES ('legacy1', 'Legacy', 'old', 'public', NULL, 'active', 'Mac', '2025-01-01T00:00:00+00:00', '2025-01-01T00:00:00+00:00');
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    app = create_app({"TESTING": True, "SECURE_COOKIES": False})
+    with app.app_context():
+        from showme_server.app import get_db
+
+        columns = {row[1] for row in get_db().execute("PRAGMA table_info(pages)")}
+        assert {"pinned", "group_id"} <= columns
+        row = get_db().execute("SELECT title, pinned, group_id FROM pages WHERE id = 'legacy1'").fetchone()
+        assert tuple(row) == ("Legacy", 0, None)
+    # Running startup again is a no-op.
+    create_app({"TESTING": True, "SECURE_COOKIES": False})
